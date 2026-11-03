@@ -69,8 +69,28 @@ class BoundState(SolvingSE):
 
       return
 
-    f = interp1d(lastSolU, V0List, kind='cubic')
-    self.V_BS = f(0)
+    # A wide window can contain several zero crossings (one per bound state of
+    # this L).  Pick the one whose node count matches the requested level, then
+    # refine V_BS by inverting the tail over that single bracketing interval.
+    crossings = [i for i in range(len(V0List)-1) if lastSolU[i]*lastSolU[i+1] < 0]
+    rCut = self.r0 * (pow(self.A_A, 1/3) + pow(self.A_a, 1/3)) + 5 * self.a0
+    def _nodesAt(V0):
+      self.ClearPotential()
+      self.AddPotential(WoodsSaxonPot(V0, self.r0, self.a0), False)
+      self.AddPotential(SpinOrbit_Pot(self.Vso, self.rso, self.aso), False)
+      if self.rc > 0 and self.Z_a > 0:
+        self.AddPotential(CoulombPotential(self.rc), False)
+      self.SolveByRK4()
+      s = np.real(self.solU)
+      return sum(1 for i, r in enumerate(self.rpos)
+                 if r <= rCut and s[i]*s[i-1] < 0)
+    chosen = next((i for i in crossings if _nodesAt(0.5*(V0List[i]+V0List[i+1])) == self.node), None)
+    if chosen is None:
+      print(f"\033[91mNo bound state with node={self.node} in the range\033[91m")
+      return
+    f = interp1d([lastSolU[chosen], lastSolU[chosen+1]],
+                 [V0List[chosen], V0List[chosen+1]], kind='linear')
+    self.V_BS = float(f(0))
     print(f"Potential Depth = {self.V_BS:15.11f} MeV")
 
     # recaluclate the wave function for V_BS
@@ -118,12 +138,21 @@ class BoundState(SolvingSE):
       print(f"replacing wave function with Whittaker after R : {R:5.1f}, index : {rIndex}")
       if rIndex < len(self.rpos):
         R = self.rpos[rIndex]
-        W_values = [np.real(whitw(-1j*self.eta, self.L + 0.5,  2*self.k * r))/(self.k * r) for r in self.rpos[1:]]
+        # Bound-state Coulomb tail: W_{-eta_phys, L+1/2}(2kr).  self.eta = Z*ee*k/(2*E_cm)
+        # = -eta_phys for E_cm<0, so the Whittaker parameter is kappa = self.eta (real, negative).
+        W_values = [np.real(whitw(self.eta, self.L + 0.5,  2*self.k * r))/(self.k * r) for r in self.rpos[1:]]
         W_values.insert(0, 0)
 
         self.ANC = float(self.wf[rIndex] / W_values[rIndex])
-        print(f"ANC : {self.ANC:10.6e}")
         self.wf[rIndex:] = self.ANC * np.array(W_values[rIndex:])
+        # The tail replacement changes the norm.  The bound state must satisfy
+        # int u^2 dr = 1, so re-normalize the patched wavefunction and scale the
+        # ANC (the coefficient of W in the normalized tail) by the same factor.
+        u = np.asarray(self.wf) * self.rpos
+        nrm = simpson(u**2) * self.dr
+        self.wf = np.asarray(self.wf) / np.sqrt(nrm)
+        self.ANC = float(self.ANC / np.sqrt(nrm))
+        print(f"ANC : {self.ANC:10.6e}   (bound state normalized to int u^2 dr = 1)")
 
     end_time = time.time()  # End the timer
     print(f"Finding Potential Depth and Bound state took {(end_time - start_time) * 1000:.2f} milliseconds")

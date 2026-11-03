@@ -165,7 +165,9 @@ class DWBA_ZR:
       return f"{int(2*spin):+d}/2"
 
   def FindBoundState(self):
-    self.boundState.FindPotentialDepth(-80, -45, 0.5)
+    # Window must span shallow proton 1s (V_BS ~ -20) to deep neutron states (~ -85).
+    # The node-count check in FindPotentialDepth still selects the requested level.
+    self.boundState.FindPotentialDepth(-100, -15, 0.5)
 
   def ConvertLJ2RadialIndex(self, L1:int, J1, L2:int, J2):
     index1 = int(J1 - L1 + self.spin_a)
