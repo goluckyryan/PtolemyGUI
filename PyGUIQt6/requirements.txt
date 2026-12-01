@@ -1,6 +1,8 @@
 plotly
 PyQt6
 PyQt6-Qt6
+# PyQt6-WebEngine: no 6.12 build on PyPI; 6.140.x (new numbering) works with PyQt6 6.12.1.
+# If web views crash/blank, upgrade PyQt6 + PyQt6-Qt6 to match.
 PyQt6-WebEngine
 numpy
 pandas
